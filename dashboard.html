@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>รายการข้อมูล (Data List)</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&family=Prompt:wght@300;400;600&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        :root {
+            --primary: #5D4037;
+            --bg: #FDFBF7;
+            --card-bg: #FFFFFF;
+            --text-main: #2D1E19;
+            --text-muted: #6B564C;
+        }
+        body {
+            font-family: 'Prompt', sans-serif;
+            background-color: var(--bg);
+            color: var(--text-main);
+            margin: 0;
+            padding: 2rem;
+        }
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+        h1 {
+            font-family: 'Outfit', sans-serif;
+            color: var(--primary);
+            text-align: center;
+            margin-bottom: 2rem;
+        }
+
+        /* 1. Loading State */
+        #loading-state {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin-top: 3rem;
+        }
+        .spinner {
+            border: 4px solid rgba(0,0,0,0.1);
+            border-left-color: var(--primary);
+            border-radius: 50%;
+            width: 40px; height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+
+        /* 2. Empty State */
+        #empty-state {
+            display: none;
+            text-align: center;
+            padding: 3rem;
+            background: var(--card-bg);
+            border-radius: 12px;
+            color: var(--text-muted);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.05);
+        }
+
+        /* 3. Error State */
+        #error-state {
+            display: none;
+            background: #FEE2E2;
+            color: #991B1B;
+            padding: 1.5rem;
+            border-radius: 8px;
+            text-align: center;
+            border: 1px solid #F87171;
+            margin-top: 1rem;
+        }
+
+        /* 4. Data State (Cards) */
+        #data-container {
+            display: none;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 1.5rem;
+        }
+        .card {
+            background: var(--card-bg);
+            padding: 1.5rem;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+            border-top: 4px solid var(--primary);
+        }
+        .card-title {
+            font-weight: 600;
+            font-size: 1.2rem;
+            margin-bottom: 0.5rem;
+            color: var(--primary);
+        }
+        .card-detail {
+            font-size: 0.95rem;
+            color: var(--text-muted);
+            margin-bottom: 0.25rem;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>รายการข้อมูล</h1>
+
+        <!-- สถานะโหลดข้อมูล -->
+        <div id="loading-state">
+            <div class="spinner"></div>
+            <p style="margin-top: 1rem;">กำลังโหลดข้อมูล...</p>
+        </div>
+
+        <!-- สถานะไม่มีข้อมูล -->
+        <div id="empty-state">
+            <h3>ยังไม่มีข้อมูล</h3>
+            <p>ยังไม่มีรายการใดๆ ถูกบันทึกในฐานข้อมูลขณะนี้</p>
+        </div>
+
+        <!-- สถานะเกิดข้อผิดพลาด -->
+        <div id="error-state">
+            <h3>เกิดข้อผิดพลาด!</h3>
+            <p id="error-message">ไม่สามารถดึงข้อมูลได้ โปรดลองใหม่อีกครั้ง</p>
+        </div>
+
+        <!-- สถานะมีข้อมูล (แสดงการ์ด) -->
+        <div id="data-container"></div>
+    </div>
+
+    <script>
+        // 1. ตั้งค่า Supabase (จากที่คุณให้มา)
+        const SUPABASE_URL = 'https://lbyonyjjcoiubfsdagea.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxieW9ueWpqY29pdWJmc2RhZ2VhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5ODc2NDUsImV4cCI6MjA5NzU2MzY0NX0.2hr5qyg7AKnlGq0io5uWIFDOzxvQnETLWASyfiAONpw';
+        
+        // ชื่อตารางที่ต้องการดึงข้อมูล (เปลี่ยนตามตารางจริงของคุณ)
+        const TABLE_NAME = 'booking'; 
+
+        const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+        // ดึง UI Elements มาเตรียมไว้
+        const loadingState = document.getElementById('loading-state');
+        const emptyState = document.getElementById('empty-state');
+        const errorState = document.getElementById('error-state');
+        const errorMessage = document.getElementById('error-message');
+        const dataContainer = document.getElementById('data-container');
+
+        async function fetchData() {
+            try {
+                // เริ่มโหลดข้อมูล
+                const { data, error } = await supabaseClient
+                    .from(TABLE_NAME)
+                    .select('*')
+                    .order('created_at', { ascending: false });
+
+                // ถ้ามี Error จาก Supabase
+                if (error) {
+                    throw error;
+                }
+
+                // ซ่อน Loading
+                loadingState.style.display = 'none';
+
+                // กรณีที่ไม่มีข้อมูลเลย (Array ว่าง)
+                if (!data || data.length === 0) {
+                    emptyState.style.display = 'block';
+                    return;
+                }
+
+                // กรณีที่มีข้อมูล ให้นำมาสร้างการ์ด
+                dataContainer.style.display = 'grid';
+                data.forEach(item => {
+                    const card = document.createElement('div');
+                    card.className = 'card';
+                    
+                    // แปลงข้อมูลทุกคอลัมน์ให้อยู่ในการ์ด
+                    let cardContent = `<div class="card-title">รหัส: ${item.reference_code || item.id || 'N/A'}</div>`;
+                    
+                    // วนลูปแสดงข้อมูลอื่นๆ (ปรับแต่งตามชื่อคอลัมน์ของคุณ)
+                    if (item.customer_name) cardContent += `<div class="card-detail"><strong>ชื่อ:</strong> ${item.customer_name}</div>`;
+                    if (item.booking_date) cardContent += `<div class="card-detail"><strong>วันที่:</strong> ${item.booking_date}</div>`;
+                    if (item.time_slot) cardContent += `<div class="card-detail"><strong>เวลา:</strong> ${item.time_slot}</div>`;
+                    if (item.status) cardContent += `<div class="card-detail"><strong>สถานะ:</strong> ${item.status}</div>`;
+                    
+                    card.innerHTML = cardContent;
+                    dataContainer.appendChild(card);
+                });
+
+            } catch (err) {
+                // จับ Error และแสดงผลให้ผู้ใช้เข้าใจง่าย
+                loadingState.style.display = 'none';
+                errorState.style.display = 'block';
+                
+                // แปลงข้อความ Error ให้คนทั่วไปเข้าใจ
+                let friendlyMessage = "ไม่สามารถเชื่อมต่อกับฐานข้อมูลได้ กรุณาตรวจสอบอินเทอร์เน็ตหรือติดต่อผู้ดูแลระบบ";
+                
+                if (err.message && err.message.includes('Could not find the table')) {
+                    friendlyMessage = `ไม่พบตารางที่ชื่อ "${TABLE_NAME}" ในฐานข้อมูล (โปรดตรวจสอบการสะกดคำ)`;
+                } else if (err.code === '42501' || (err.message && err.message.includes('RLS'))) {
+                    friendlyMessage = "ถูกปฏิเสธการเข้าถึงข้อมูล (RLS Policy บล็อกไว้ กรุณาปลดล็อกในตั้งค่า Supabase)";
+                } else if (err.message) {
+                    friendlyMessage = `รายละเอียด: ${err.message}`;
+                }
+
+                errorMessage.innerText = friendlyMessage;
+            }
+        }
+
+        // สั่งให้ดึงข้อมูลทันทีที่โหลดหน้าเว็บเสร็จ
+        document.addEventListener('DOMContentLoaded', fetchData);
+    </script>
+</body>
+</html>
